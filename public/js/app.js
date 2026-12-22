@@ -90,7 +90,8 @@ async function pollStatus() {
     if (msgEl) msgEl.textContent = (data.message || 'Loading').replace(/\.{3}$/, '');
     if (barEl && data.total > 0) barEl.style.width = `${Math.round((data.progress / data.total) * 100)}%`;
 
-    if (data.status === 'done') {
+    // 'unknown' = the server restarted mid-load; reloading starts a fresh job
+    if (data.status === 'done' || data.status === 'unknown') {
       clearInterval(pollInterval);
       window.location.reload();
     } else if (data.status === 'error') {

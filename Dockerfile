@@ -1,4 +1,6 @@
-FROM node:26.7.0-alpine
+FROM node:26.15.1-alpine
+
+ENV NODE_ENV=production
 
 WORKDIR /app
 

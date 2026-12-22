@@ -1,5 +1,6 @@
 require('dotenv').config();
 const express = require('express');
+const compression = require('compression');
 const path = require('path');
 const fs = require('fs');
 
@@ -16,6 +17,7 @@ app.set('views', path.join(__dirname, 'views'));
 // all derive their asset versions from package.json
 app.locals.assetV = APP_VERSION;
 
+app.use(compression());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -31,13 +33,24 @@ app.get('/sw.js', (req, res) => {
   res.send(swBody);
 });
 
-app.use(express.static(path.join(__dirname, 'public')));
+// Assets the views link with ?v=<current version> never change under that URL, so
+// browsers can keep them without revalidating. Production only, so edits show up in dev.
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders(res) {
+    if (process.env.NODE_ENV === 'production' && res.req.query.v === APP_VERSION) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+  },
+}));
 
 const { router: apiRouter } = require('./routes/api');
 const trailerRouter = require('./routes/trailer');
 const pagesRouter = require('./routes/pages');
 const { runLoadJob } = require('./services/loader');
 const db = require('./db/database');
+
+const interrupted = db.clearInterruptedLoads();
+if (interrupted) console.log(`[startup] Cleared ${interrupted} interrupted load job(s)`);
 
 app.get('/health', (req, res) => {
   try {

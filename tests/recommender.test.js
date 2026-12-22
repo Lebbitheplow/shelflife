@@ -217,3 +217,16 @@ test('diversify caps repeats per developer and per series', () => {
   // Too few survivors → plain ranked order
   assert.deepStrictEqual(recommender.diversify(ranked.slice(0, 3), 3).map(g => g.appid), [1, 2, 3]);
 });
+
+test('clearInterruptedLoads drops only loading rows so a fresh job can start', () => {
+  db.setLoadStatus('stuck', 'loading', 'Fetching game details (20 / 322)...', 20, 322);
+  db.setLoadStatus('stuck:discover', 'loading', 'Browsing the Steam store…');
+  db.setLoadStatus('finished', 'done', 'Ready');
+  db.setLoadStatus('failed', 'error', 'No games found.');
+
+  assert.strictEqual(db.clearInterruptedLoads(), 2);
+  assert.strictEqual(db.getLoadStatus('stuck'), undefined);
+  assert.strictEqual(db.getLoadStatus('stuck:discover'), undefined);
+  assert.strictEqual(db.getLoadStatus('finished').status, 'done');
+  assert.strictEqual(db.getLoadStatus('failed').status, 'error');
+});

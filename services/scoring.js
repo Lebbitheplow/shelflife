@@ -73,6 +73,7 @@ function buildPreferenceProfile(library, metadataMap, reviewedAppids = new Set()
   const tagSeed = {};   // tag -> { name, appid, weight }
   const devSeed = {};   // dev -> { name, appid, weight }
   const lovedWeights = {}; // appid -> raw weight (normalized below)
+  const lovedTagSets = new Map(); // appid -> Set of tags, parsed once here because scoreGame reads it per candidate
 
   const topPlaytime = [...library].sort((a, b) => b.playtime_forever - a.playtime_forever);
   const top30 = new Set(topPlaytime.slice(0, 30).map(g => g.appid));
@@ -104,8 +105,10 @@ function buildPreferenceProfile(library, metadataMap, reviewedAppids = new Set()
     }
 
     lovedWeights[game.appid] = weight;
+    const tags = parseJSON(meta.tags);
+    lovedTagSets.set(game.appid, new Set(tags));
 
-    for (const tag of parseJSON(meta.tags)) {
+    for (const tag of tags) {
       tagWeights[tag] = (tagWeights[tag] || 0) + weight;
       if (!tagSeed[tag] || weight > tagSeed[tag].weight) tagSeed[tag] = { name: meta.name, appid: game.appid, weight };
     }
@@ -135,6 +138,7 @@ function buildPreferenceProfile(library, metadataMap, reviewedAppids = new Set()
     categories: normalize(categoryWeights),
     bounce: normalize(bounceWeights),
     lovedWeights: normalize(lovedWeights),
+    lovedTagSets,
     tagSeed,
     devSeed,
     lovedGames,
@@ -227,12 +231,12 @@ function scoreGame(meta, profile, game) {
     if (lovedGame.appid === selfAppid) continue;
     const lovedMeta = profile._metadataMap?.[lovedGame.appid];
     if (!lovedMeta) continue;
-    const lovedTags = parseJSON(lovedMeta.tags);
-    if (!lovedTags.length) continue;
-    const sharedCount = lovedTags.filter(t => candidateTagSet.has(t)).length;
+    const lovedTags = profile.lovedTagSets.get(lovedGame.appid);
+    if (!lovedTags) continue;
+    let sharedCount = 0;
+    for (const t of candidateTagSet) if (lovedTags.has(t)) sharedCount++;
     if (sharedCount < 4) continue;
-    const union = new Set([...tags, ...lovedTags]).size;
-    const jaccard = union > 0 ? sharedCount / union : 0;
+    const jaccard = sharedCount / (candidateTagSet.size + lovedTags.size - sharedCount);
     similar.push({ meta: lovedMeta, jaccard, playtime: lovedGame.playtime_forever, loved: profile.lovedWeights?.[lovedGame.appid] || 0 });
   }
   similar.sort((a, b) => (b.jaccard * (0.5 + b.loved)) - (a.jaccard * (0.5 + a.loved)));
