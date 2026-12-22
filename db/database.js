@@ -238,6 +238,12 @@ function getRecCache(steamId) {
   }
 }
 
+// Existence check that skips parsing the (multi-MB) pools in JS. json_valid keeps
+// corrupt rows counting as missing, matching getRecCache.
+function hasRecCache(steamId) {
+  return !!db.prepare('SELECT 1 FROM rec_cache WHERE steam_id = ? AND json_valid(pools)').get(steamId);
+}
+
 function getRecCacheAge(steamId) {
   const row = db.prepare('SELECT built_at FROM rec_cache WHERE steam_id = ?').get(steamId);
   if (!row) return null;
@@ -269,6 +275,12 @@ function setLoadStatus(steamId, status, message, progress = 0, total = 0) {
 
 function clearLoadStatus(steamId) {
   db.prepare('DELETE FROM load_status WHERE steam_id = ?').run(steamId);
+}
+
+// Load jobs live in memory, so any 'loading' row present at startup belongs to a job
+// that died with the previous process. Left in place it blocks a new job from starting.
+function clearInterruptedLoads() {
+  return db.prepare("DELETE FROM load_status WHERE status = 'loading'").run().changes;
 }
 
 function updateTrailerUrl(appid, trailer_mp4) {
@@ -435,8 +447,8 @@ module.exports = {
   setIgdbData, getUnenrichedAppids,
   getUserLibrary, setUserLibrary,
   getUserProfile, setUserProfile, isProfileFresh, updateLastActive, getActiveUsers,
-  getRecCache, setRecCache, clearRecCache, getRecCacheAge,
-  getLoadStatus, setLoadStatus, clearLoadStatus,
+  getRecCache, hasRecCache, setRecCache, clearRecCache, getRecCacheAge,
+  getLoadStatus, setLoadStatus, clearLoadStatus, clearInterruptedLoads,
   updateTrailerUrl, updateGameDetails, upsertTrailerDetails,
   setAchievements, getAchievements, isAchievementFresh,
   addDismissal, removeDismissal, getDismissals,
