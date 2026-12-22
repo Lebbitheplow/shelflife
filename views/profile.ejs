@@ -75,6 +75,8 @@
       </div>
       <div id="store-sections" hidden>
         <%- include('partials/section', { key: 'storePicks', title: 'Picked For You', sub: '' }) %>
+        <%- include('partials/section', { key: 'storeFriendsOwned', title: 'Join Your Friends', sub: 'Multiplayer games your friends already play', hidden: true }) %>
+        <%- include('partials/section', { key: 'storeFriendsFresh', title: 'New For Your Group', sub: 'Multiplayer games that fit you and your friends', hidden: true }) %>
         <%- include('partials/section', { key: 'storeSale', title: 'On Sale Now' }) %>
         <%- include('partials/section', { key: 'storeFree', title: 'Free To Play', hidden: true }) %>
       </div>

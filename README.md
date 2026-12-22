@@ -31,6 +31,8 @@ ShelfLife connects to your Steam library and surfaces personalized picks from yo
 - **Detail Modal** — game art, trailer video (Steam HLS or YouTube fallback), ratings, tags, and why it was recommended
 - **Personalized reasons** — "Because you loved X", "More from Y (you loved Z)", franchise detection
 - **Steam Store tab** — games you don't own, browsed from the store by your top tags and ranked with the same Shelf Score; shows price, sale discount, and free-to-play picks. Prices use `STORE_COUNTRY` (default US)
+- **Join Your Friends** — multiplayer games your friends already play and you don't own, weighted toward the friends whose play history is closest to yours (Steam Store tab)
+- **New For Your Group** — multiplayer games none of your friends play yet that match the tags you have in common (Steam Store tab)
 - **Mobile friendly** — responsive layout down to 320px
 
 ## Tech Stack

@@ -127,6 +127,7 @@
   position: absolute; top: 9px; left: 9px; z-index: 2;
   font: 700 11px var(--font-mono); border-radius: 7px; padding: 3px 7px;
 }
+.card-flag.chip--green { background: rgba(8,26,20,.86); } /* stays readable over bright art */
 .card-name {
   position: absolute; left: 12px; right: 12px; bottom: 9px; z-index: 2;
   font: 700 14px var(--font-display); color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.7);
