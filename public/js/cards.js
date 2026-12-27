@@ -47,10 +47,11 @@ function renderCard(game) {
   const badge = scoreBadge(game, 'score-badge card-score');
   if (badge) art.appendChild(badge);
 
-  if (game.price?.discount > 0) {
-    art.appendChild(el('div', 'card-flag chip--sale', `-${game.price.discount}%`));
-  } else if (game.friends?.count) {
+  // Friends first: a discounted game still shows its old price in the footer
+  if (game.friends?.count) {
     art.appendChild(el('div', 'card-flag chip chip--green', `${game.friends.count} friend${game.friends.count === 1 ? '' : 's'}`));
+  } else if (game.price?.discount > 0) {
+    art.appendChild(el('div', 'card-flag chip--sale', `-${game.price.discount}%`));
   }
 
   art.appendChild(el('div', 'card-name', game.name));

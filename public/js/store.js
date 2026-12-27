@@ -29,10 +29,30 @@
 
     fillGrid('grid-storePicks', data.picks || [], 'No strong matches found');
     fillGrid('grid-storeSale', data.onSale || [], 'Nothing you\'d like is on sale right now');
+    renderFriendRows(data);
     const freeSection = $('section-storeFree');
     if (freeSection) freeSection.hidden = !(data.free || []).length;
     fillGrid('grid-storeFree', data.free || []);
     document.querySelectorAll('#store-sections .card-grid').forEach(g => updateArrows(g.id.replace('grid-', '')));
+  }
+
+  // Multiplayer rows for the user + friends. friendCount: 0 = no readable friends,
+  // null/undefined = lookup failed or a cache from before these rows existed.
+  function renderFriendRows(data) {
+    const owned = data.friendsOwned || [];
+    const fresh = data.friendsFresh || [];
+    show('section-storeFriendsOwned', owned.length > 0 || data.friendCount === 0);
+    show('section-storeFriendsFresh', fresh.length > 0);
+
+    const closest = (data.friendCircle || []).slice(0, 3).map(f => f.name).join(' · ');
+    const ownedSub = $('sub-storeFriendsOwned');
+    if (ownedSub && closest) ownedSub.textContent = `Multiplayer games your friends already play · Closest taste: ${closest}`;
+    const tags = (data.friendTags || []).slice(0, 5).join(' · ');
+    const freshSub = $('sub-storeFriendsFresh');
+    if (freshSub && tags) freshSub.textContent = `Multiplayer games your friends don't play yet · Shared taste: ${tags}`;
+
+    fillGrid('grid-storeFriendsOwned', owned, 'No friends to compare with — make your Steam friends list public to see this');
+    fillGrid('grid-storeFriendsFresh', fresh);
   }
 
   function renderProgress(data) {

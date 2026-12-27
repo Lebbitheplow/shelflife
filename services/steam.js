@@ -223,6 +223,41 @@ async function getFriendsPlaytimes(steamId, cap = 25) {
   return map;
 }
 
+// Full libraries of the user's friends: [{ steamId, games }]. Friends with private
+// libraries are left out; so is everyone when the friends list itself is private.
+async function getFriendLibraries(steamId, cap = 100) {
+  const libraries = [];
+  for (const friendId of (await getFriendList(steamId)).slice(0, cap)) {
+    try {
+      const games = await getOwnedGames(friendId);
+      if (games.length) libraries.push({ steamId: friendId, games });
+    } catch { /* private library or API blip — skip this friend */ }
+    await sleep(150); // gentle rate limiting
+  }
+  return libraries;
+}
+
+// steamId → display name, for public profiles only. Names are optional decoration,
+// so a failed lookup returns what it has rather than throwing.
+async function getPublicNames(steamIds) {
+  const names = {};
+  const CHUNK = 100; // GetPlayerSummaries limit
+  for (let i = 0; i < steamIds.length; i += CHUNK) {
+    try {
+      const url = `${STEAM_API}/ISteamUser/GetPlayerSummaries/v2/?key=${STEAM_API_KEY()}&steamids=${steamIds.slice(i, i + CHUNK).join(',')}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      if (!res.ok) continue;
+      const json = await res.json();
+      for (const p of json.response?.players || []) {
+        if (p.communityvisibilitystate === 3) names[p.steamid] = p.personaname;
+      }
+    } catch (err) {
+      console.warn('[steam] friend names lookup failed:', err.message);
+    }
+  }
+  return names;
+}
+
 // Fetch achievement progress for a single game — returns { total, unlocked } or null
 async function getPlayerAchievements(steamId, appid) {
   try {
@@ -240,4 +275,4 @@ async function getPlayerAchievements(steamId, appid) {
   }
 }
 
-module.exports = { resolveToSteamId, getPlayerSummary, getOwnedGames, fetchAppDetails, getPositiveReviews, getPlayerAchievements, getFriendList, getFriendsPlaytimes, sleep };
+module.exports = { resolveToSteamId, getPlayerSummary, getOwnedGames, fetchAppDetails, getPositiveReviews, getPlayerAchievements, getFriendList, getFriendsPlaytimes, getFriendLibraries, getPublicNames, sleep };

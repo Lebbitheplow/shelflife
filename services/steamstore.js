@@ -5,6 +5,7 @@
 const db = require('../db/database');
 
 const STORE = 'https://store.steampowered.com';
+const STORE_ITEMS = 'https://api.steampowered.com/IStoreBrowseService/GetItems/v1/';
 const UA = 'Mozilla/5.0 (compatible; ShelfLife/1.0; +https://github.com/Lebbitheplow/shelflife)';
 const TAG_MAP_TTL_S = 7 * 86400;
 const STORE_COUNTRY = () => (process.env.STORE_COUNTRY || 'us').toLowerCase();
@@ -105,6 +106,67 @@ async function searchStore({ tagIds = [], specials = false, filter = 'topsellers
   return { total: json.total_count || 0, rows: parseSearchResults(json.results_html, tagById) };
 }
 
+// Steam's player-mode category ids
+const ONLINE_MODES = new Set([20, 27, 36, 38, 47, 48]); // MMO, cross-platform, online PvP/co-op, LAN PvP/co-op
+const GENERIC_MODES = new Set([1, 9, 49]);              // Multi-player, Co-op, PvP — online or couch
+const COUCH_MODES = new Set([24, 37, 39]);              // shared/split screen
+
+// Can friends in different homes play this together? Older games only carry the
+// generic flags, so trust those unless the game is flagged as shared-screen.
+function isPlayableTogether(modeIds) {
+  if (modeIds.some(id => ONLINE_MODES.has(id))) return true;
+  return modeIds.some(id => GENERIC_MODES.has(id)) && !modeIds.some(id => COUCH_MODES.has(id));
+}
+
+// Shape a GetItems entry like a search row. null = not a purchasable/free, listed game.
+function parseStoreItem(item, tagById = {}) {
+  if (item?.success !== 1 || !item.visible || item.type !== 0 || !item.name) return null;
+  if ((item.content_descriptorids || []).some(d => EXCLUDED_DESCRIPTORS.has(d))) return null;
+  const offer = item.best_purchase_option;
+  if (!item.is_free && !offer) return null; // delisted or unreleased
+  const reviews = item.reviews?.summary_filtered;
+  return {
+    appid: item.appid,
+    name: item.name,
+    tags: (item.tagids || []).map(id => tagById[id]).filter(Boolean),
+    playableTogether: isPlayableTogether(item.categories?.supported_player_categoryids || []),
+    finalCents: item.is_free ? 0 : Number(offer.final_price_in_cents),
+    discountPercent: item.is_free ? 0 : offer.discount_pct || 0,
+    reviewPct: reviews?.percent_positive ?? 0,
+    reviewTotal: reviews?.review_count ?? 0,
+    reviewSummary: reviews?.review_score_label || null,
+  };
+}
+
+// Batch lookup of store entries: player modes, tags, price and reviews for up to 100
+// games per request — far cheaper than appdetails when most candidates get discarded.
+async function getStoreItems(appids, tagById) {
+  const items = new Map();
+  const CHUNK = 100;
+  for (let i = 0; i < appids.length; i += CHUNK) {
+    const input = {
+      ids: appids.slice(i, i + CHUNK).map(appid => ({ appid })),
+      context: { language: 'english', country_code: STORE_COUNTRY().toUpperCase() },
+      data_request: { include_tag_count: 20, include_reviews: true },
+    };
+    try {
+      const res = await fetch(`${STORE_ITEMS}?input_json=${encodeURIComponent(JSON.stringify(input))}`, {
+        headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      for (const raw of json.response?.store_items || []) {
+        const item = parseStoreItem(raw, tagById);
+        if (item) items.set(item.appid, item);
+      }
+    } catch (err) {
+      console.warn('[store] item batch failed:', err.message);
+    }
+    await sleep(300);
+  }
+  return items;
+}
+
 // Format a cents amount in the store currency ("$24.99", "€19,99" approximated as "€19.99")
 const CURRENCY_SYMBOLS = { USD: '$', EUR: '€', GBP: '£', CAD: 'CA$', AUD: 'A$', JPY: '¥', BRL: 'R$', PLN: 'zł' };
 function formatPrice(cents, currency = 'USD') {
@@ -114,4 +176,4 @@ function formatPrice(cents, currency = 'USD') {
   return `${sym}${amount}`;
 }
 
-module.exports = { getTagMap, searchStore, parseSearchResults, formatPrice, sleep, STORE_COUNTRY };
+module.exports = { getTagMap, searchStore, parseSearchResults, getStoreItems, parseStoreItem, formatPrice, sleep, STORE_COUNTRY };

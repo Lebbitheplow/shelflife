@@ -52,3 +52,27 @@ test('formatPrice handles common currencies', () => {
   assert.strictEqual(store.formatPrice(1200, 'JPY'), '¥12');
   assert.strictEqual(store.formatPrice(null), null);
 });
+
+test('parseStoreItem flags games friends can play together and drops unbuyable ones', () => {
+  const item = (modes, extra = {}) => ({
+    success: 1, visible: true, type: 0, appid: 1, name: 'G', tagids: [493, 7],
+    categories: { supported_player_categoryids: modes },
+    best_purchase_option: { final_price_in_cents: '899', discount_pct: 40 }, ...extra,
+  });
+  const together = modes => store.parseStoreItem(item(modes)).playableTogether;
+  assert.strictEqual(together([2, 38]), true);      // online co-op
+  assert.strictEqual(together([2, 1, 9]), true);    // older game, generic flags only
+  assert.strictEqual(together([2, 1, 24]), false);  // couch multiplayer
+  assert.strictEqual(together([2]), false);
+
+  const parsed = store.parseStoreItem(item([38]), { 493: 'Action' });
+  assert.deepStrictEqual(parsed.tags, ['Action']);
+  assert.strictEqual(parsed.finalCents, 899);
+  assert.strictEqual(parsed.discountPercent, 40);
+
+  assert.strictEqual(store.parseStoreItem(item([38], { best_purchase_option: undefined })), null);
+  assert.strictEqual(store.parseStoreItem(item([38], { best_purchase_option: undefined, is_free: true })).finalCents, 0);
+  assert.strictEqual(store.parseStoreItem(item([38], { content_descriptorids: [3] })), null);
+  assert.strictEqual(store.parseStoreItem(item([38], { type: 4 })), null);
+  assert.strictEqual(store.parseStoreItem({ success: 15, visible: false }), null);
+});

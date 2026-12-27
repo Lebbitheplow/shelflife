@@ -9,6 +9,7 @@ const recommender = require('./recommender');
 const steam = require('./steam');
 const store = require('./steamstore');
 const igdb = require('./igdb');
+const friendPicks = require('./friendpicks');
 
 const TOP_TAGS = 8;              // profile tags to browse
 const ROWS_PER_TAG = 100;        // one search page per tag
@@ -99,6 +100,37 @@ function priceBlock(appid, row) {
   return null;
 }
 
+// Card for a game the user doesn't own, or null when it can't be bought/recommended
+function storeCard(meta, row, profile) {
+  if (!meta?.name || (meta.app_type && meta.app_type !== 'game')) return null;
+  const price = priceBlock(meta.appid, row);
+  if (!price) return null; // unreleased / region-locked / no price data at all
+  return recommender.toCard(meta, scoring.scoreGame(meta, profile, { appid: meta.appid }), {
+    playtime: 0,
+    owned: false,
+    price,
+    reviewSummary: row?.reviewSummary || null,
+  });
+}
+
+// Rank one of the friend lists for the user and their closest friends combined
+function rankFriendCards(rows, metaByApp, profile, groupTaste) {
+  const entries = rows.map(row => {
+    const card = storeCard(metaByApp.get(row.appid), row, profile);
+    // `pre` (store finds only) is group fit already weighed by review quality
+    const fit = row.pre ?? friendPicks.groupFit(row.tags, groupTaste, profile.tagIDF);
+    return card && { card, row, score: card.score, demand: row.demand, fit };
+  }).filter(Boolean);
+  const blended = friendPicks.blendScores(entries);
+  const cards = entries.map(({ card, row }, i) => ({
+    ...card,
+    score: blended[i],
+    friends: row.friends || null,
+    reasons: row.reason ? [row.reason, ...card.reasons].slice(0, 6) : card.reasons,
+  })).sort((a, b) => b.score - a.score);
+  return recommender.assignDisplayScores(recommender.dedupeByName(cards));
+}
+
 async function buildDiscover(steamId, onProgress = () => {}) {
   const library = db.getUserLibrary(steamId);
   if (!library.length) throw new Error('No library loaded yet');
@@ -128,46 +160,48 @@ async function buildDiscover(steamId, onProgress = () => {}) {
   }
   for (const c of ranked.filter(c => c.discountPercent > 0 && !seen.has(c.appid)).slice(0, 15)) shortlist.push(c);
 
-  onProgress(`Fetching details (0 / ${shortlist.length})…`, 0, shortlist.length);
+  // A friends-list hiccup shouldn't cost the user their own store picks
+  onProgress('Finding games to play with your friends…', 0, 0);
+  let friendsData = null;
+  try {
+    friendsData = await friendPicks.gatherFriendPicks({ steamId, library, dismissed, profile, tagMap });
+  } catch (err) {
+    console.warn('[discover] friend picks failed:', err.message);
+  }
+  const friendRows = [...(friendsData?.owned || []), ...(friendsData?.fresh || [])];
+
+  const appids = [...new Set([...shortlist, ...friendRows].map(c => c.appid))];
+  onProgress(`Fetching details (0 / ${appids.length})…`, 0, appids.length);
   let n = 0;
-  for (const c of shortlist) {
-    const needsPrice = !db.isStorePriceFresh(c.appid);
-    await steam.fetchAppDetails(c.appid, { force: needsPrice && db.isMetadataFresh(c.appid) });
+  for (const appid of appids) {
+    const needsPrice = !db.isStorePriceFresh(appid);
+    await steam.fetchAppDetails(appid, { force: needsPrice && db.isMetadataFresh(appid) });
     n++;
-    if (n % 5 === 0) onProgress(`Fetching details (${n} / ${shortlist.length})…`, n, shortlist.length);
+    if (n % 5 === 0) onProgress(`Fetching details (${n} / ${appids.length})…`, n, appids.length);
     await store.sleep(DETAIL_DELAY_MS);
   }
 
-  const appids = shortlist.map(c => c.appid);
-  onProgress('Looking up series and completion times…', n, shortlist.length);
+  onProgress('Looking up series and completion times…', n, appids.length);
   await igdb.enrichLibrary(appids);
   await igdb.fetchTimeToBeat(appids);
 
-  onProgress('Scoring against your taste…', n, shortlist.length);
-  const metaRows = db.getGameMetadataBatch(appids);
-  const byRow = new Map(shortlist.map(c => [c.appid, c]));
-  const scored = [];
-  for (const meta of metaRows) {
-    if (!meta?.name) continue;
-    if (meta.app_type && meta.app_type !== 'game') continue;
-    const row = byRow.get(meta.appid);
-    const price = priceBlock(meta.appid, row);
-    if (!price) continue; // unreleased / region-locked / no price data at all
-    const result = scoring.scoreGame(meta, profile, { appid: meta.appid });
-    scored.push(recommender.toCard(meta, result, {
-      playtime: 0,
-      owned: false,
-      price,
-      reviewSummary: row?.reviewSummary || null,
-    }));
-  }
-  scored.sort((a, b) => b.score - a.score);
+  onProgress('Scoring against your taste…', n, appids.length);
+  const metaByApp = new Map(db.getGameMetadataBatch(appids).map(m => [m.appid, m]));
+  const scored = shortlist
+    .map(row => storeCard(metaByApp.get(row.appid), row, profile))
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score);
   const deduped = recommender.assignDisplayScores(recommender.dedupeByName(scored));
 
   const pools = {
     picks: recommender.diversify(deduped, 40, 3),
     onSale: recommender.diversify(deduped.filter(g => g.price.discount > 0), 40, 3),
     free: deduped.filter(g => g.price.isFree).slice(0, 20),
+    friendsOwned: rankFriendCards(friendsData?.owned || [], metaByApp, profile, friendsData?.groupTaste),
+    friendsFresh: recommender.diversify(rankFriendCards(friendsData?.fresh || [], metaByApp, profile, friendsData?.groupTaste), 20, 2),
+    friendCircle: friendsData?.circle || [],
+    friendTags: friendsData?.tags || [],
+    friendCount: friendsData ? friendsData.friendCount : null, // null = lookup failed
     browsedTags,
     currency: deduped[0]?.price.currency || 'USD',
     stats: { candidates: candidates.length, shortlisted: shortlist.length, results: deduped.length },
@@ -200,7 +234,11 @@ function getDiscoverStatus(steamId) {
 // Hide dismissed games from cached pools at read time (same pattern as the library)
 function filterDiscover(pools, dismissed) {
   const f = arr => (arr || []).filter(g => !dismissed.has(g.appid));
-  return { ...pools, picks: f(pools.picks), onSale: f(pools.onSale), free: f(pools.free) };
+  return {
+    ...pools,
+    picks: f(pools.picks), onSale: f(pools.onSale), free: f(pools.free),
+    friendsOwned: f(pools.friendsOwned), friendsFresh: f(pools.friendsFresh),
+  };
 }
 
 module.exports = { buildDiscover, runDiscoverJob, getDiscoverStatus, isDiscoverFresh, filterDiscover, preScore, DISCOVER_TTL_S };
