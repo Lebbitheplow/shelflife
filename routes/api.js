@@ -130,7 +130,7 @@ router.get('/discover/:steamId', requireSteamId, (req, res) => {
   const building = status?.status === 'loading';
 
   if (cached) {
-    if (!discover.isDiscoverFresh(steamId) && !building && db.getRecCache(steamId)) {
+    if (!discover.isDiscoverFresh(steamId) && !building && db.hasRecCache(steamId)) {
       discover.runDiscoverJob(steamId).catch(err => console.error('[discover] refresh failed:', err));
     }
     return res.json({ ...discover.filterDiscover(cached.pools, db.getDismissals(steamId)), builtAt: cached.builtAt, refreshing: building });
@@ -138,7 +138,7 @@ router.get('/discover/:steamId', requireSteamId, (req, res) => {
 
   if (building) return res.status(202).json({ loading: true, message: status.message, progress: status.progress, total: status.total });
   if (status?.status === 'error') return res.status(500).json({ error: status.message });
-  if (!db.getRecCache(steamId)) return res.status(409).json({ error: 'Load your library first.' });
+  if (!db.hasRecCache(steamId)) return res.status(409).json({ error: 'Load your library first.' });
 
   discover.runDiscoverJob(steamId).catch(err => console.error('[discover] job failed:', err));
   res.status(202).json({ loading: true, message: 'Starting store discovery…', progress: 0, total: 0 });
